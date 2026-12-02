@@ -99,7 +99,7 @@ const CAPITULOS = [
       4: { titulo: "Tainhas", status: "disponivel", foto: "obras/04-tainhas-v2.jpg" },
       5: { titulo: "Surf", status: "disponivel", foto: "obras/05-surfista.jpg" },
       6: { titulo: "Boi", status: "disponivel", foto: "obras/06-boi-no-pasto-v2.jpg" },
-      7: { titulo: "Rosa Norte", status: "disponivel", foto: "obras/07-vista-do-mirante.jpg" },
+      7: { titulo: "Rosa Norte", status: "disponivel", foto: "obras/07-vista-do-mirante.jpg", data: "2026-12-02" },
     }
   }
 ];
@@ -120,7 +120,10 @@ function dataDaTela(cap, n) {
   const ultima = prontas.length ? Math.max(...prontas) : 0;
   if (n > ultima) {
     const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
-    const proxima = new Date(cap.inicio + "T12:00:00"); proxima.setDate(proxima.getDate() + ultima);
+    // Se a última tela tem a data em que foi postada, a próxima é o dia seguinte a ela.
+    const postada = ultima && cap.obras[ultima].data;
+    const proxima = new Date((postada || cap.inicio) + "T12:00:00");
+    proxima.setDate(proxima.getDate() + (postada ? 1 : ultima));
     const base = proxima < hoje ? hoje : proxima;
     d.setTime(base.getTime()); d.setDate(d.getDate() + n - ultima - 1);
   }
