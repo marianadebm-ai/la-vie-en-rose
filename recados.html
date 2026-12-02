@@ -195,7 +195,7 @@
         </button>
         <div class="bilhete aviso p-branco" style="--r:1deg">
           <span class="fita"></span>
-          <p>Oi! Este mural é de quem passa por aqui. Cada recado chega primeiro pra mim e eu prendo aqui depois de ler. Recados ofensivos não entram.</p>
+          <p>Oi! Este mural é de quem passa por aqui. Escreveu, apareceu na hora. Só peço carinho: palavrões e links não entram, e o que não combinar com o mural eu tiro.</p>
           <span class="de">com carinho, Mariana</span>
           <span class="adesivos"><svg aria-hidden="true"><use href="#i-coracao-folhas"/></svg></span>
         </div>
@@ -226,7 +226,9 @@
       <span class="caps">Adesivos (até 3)</span>
       <div class="adesivos-op" id="adesivos-op"></div>
     </div>
-    <p class="nota-form">Seu recado vai pra Mariana pelo WhatsApp e entra no mural depois que ela ler. Quer colar uma foto? Mande na mesma conversa.</p>
+    <p class="nota-form">Seu recado aparece no mural na hora. Palavrões e links não entram. Se for só pra Mariana, ele vai pelo WhatsApp e não aparece aqui.</p>
+    <p class="nota-form aviso-form" id="aviso-form" role="alert" hidden></p>
+    <input type="text" id="site-campo" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
     <div class="acoes">
       <button class="cancelar" type="button" id="cancelar">cancelar</button>
       <button class="botao-cheio caps" type="submit">enviar recado ✦</button>
@@ -269,19 +271,24 @@ function bilhete(r, k, extra) {
   return d;
 }
 
-/* Recados aprovados: ficam no arquivo recados.json, um por linha, do mais novo para o mais antigo. */
+/* Os recados ficam numa planilha do Google da Mariana. Para tirar um recado: desmarcar "Mostrar" ou apagar a linha. */
+const API = "";
 const mural = document.getElementById("mural");
-let enviados = [];
-try { enviados = JSON.parse(localStorage.getItem("recados-enviados") || "[]"); } catch (e) { enviados = []; }
-function desenha(aprovados) {
+let quem = "";
+try {
+  quem = localStorage.getItem("recados-quem") || "";
+  if (!quem) { quem = "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem("recados-quem", quem); }
+} catch (e) { quem = "v" + Math.random().toString(36).slice(2, 12); }
+function desenha(lista) {
   mural.querySelectorAll(".bilhete.r").forEach(n => n.remove());
   let k = 2;
-  enviados.slice().reverse().forEach(r => mural.appendChild(bilhete({ ...r, aguardando: true }, k++, " r")));
-  aprovados.forEach(r => mural.appendChild(bilhete(r, k++, " r")));
-  document.getElementById("vazio").hidden = aprovados.length + enviados.length > 0;
+  lista.forEach(r => mural.appendChild(bilhete(r, k++, " r")));
+  document.getElementById("vazio").hidden = lista.length > 0;
 }
 let aprovados = [];
-fetch("recados.json", { cache: "no-store" }).then(r => r.ok ? r.json() : []).catch(() => []).then(lista => { aprovados = Array.isArray(lista) ? lista : []; desenha(aprovados); });
+fetch(API ? API + "?t=" + Date.now() : "recados.json", { cache: "no-store" })
+  .then(r => r.ok ? r.json() : []).catch(() => [])
+  .then(lista => { aprovados = Array.isArray(lista) ? lista : []; desenha(aprovados); });
 
 /* Formulário */
 const dlg = document.getElementById("dialogo"), form = document.getElementById("form");
@@ -323,14 +330,40 @@ form.addEventListener("submit", e => {
     + t + "\n\n"
     + "Assinatura: " + (assinatura || "sem assinatura") + "\n"
     + "Adesivos: " + (escolhidos.length ? escolhidos.map(id => NOMES[id]).join(", ") : "nenhum");
-  window.open(zap(msg), "_blank", "noopener");
-  if (pra === "todos") {
-    enviados.push({ texto: t, de: assinatura, adesivos: escolhidos.slice(), papel: ["creme", "areia", "rose", "branco"][Math.floor(Math.random() * 4)] });
-    try { localStorage.setItem("recados-enviados", JSON.stringify(enviados.slice(-10))); } catch (err) {}
-    desenha(aprovados);
+  if (pra === "mariana" || !API) {
+    window.open(zap(msg), "_blank", "noopener");
+    dlg.close();
+    return;
   }
-  dlg.close();
+  avisa(""); botaoEnviar.disabled = true; botaoEnviar.textContent = "enviando…";
+  fetch(API, {
+    method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ texto: t, de: assinatura, adesivos: escolhidos.slice(), quem, site: document.getElementById("site-campo").value })
+  })
+    .then(r => r.json())
+    .then(res => {
+      if (res && res.ok) {
+        aprovados.unshift({ texto: t.replace(/\s+/g, " "), de: assinatura, adesivos: escolhidos.slice(), papel: res.papel });
+        desenha(aprovados); dlg.close();
+        const novo = mural.querySelector(".bilhete.r");
+        if (novo) novo.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else avisa(MOTIVOS[res && res.motivo] || MOTIVOS.erro);
+    })
+    .catch(() => avisa(MOTIVOS.erro))
+    .finally(() => { botaoEnviar.disabled = false; botaoEnviar.textContent = "enviar recado ✦"; });
 });
+const aviso = document.getElementById("aviso-form"), botaoEnviar = form.querySelector('button[type="submit"]');
+const MOTIVOS = {
+  link: "Links e endereços de site não entram no mural. Tira o link e tenta de novo?",
+  palavra: "Esse recado tem uma palavra que o mural não aceita. Que tal escrever de outro jeito?",
+  limite: "Você já deixou 3 recados hoje. Volta amanhã pra deixar mais ✦",
+  repetido: "Esse recado já está no mural.",
+  cheio: "O mural recebeu muitos recados agora. Tenta de novo daqui a pouco?",
+  vazio: "Escreve seu recado antes de enviar.",
+  erro: "Não consegui enviar agora. Tenta de novo daqui a pouco?"
+};
+function avisa(m) { aviso.textContent = m; aviso.hidden = !m; }
+document.getElementById("abrir-form").addEventListener("click", () => avisa(""));
 </script>
 </body>
 </html>
